@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"codex-exec-demo-001","model":"gpt-5-mini","timestamp":"2026-12-18T12:00:00.000Z"}
+{"type":"turn.started","timestamp":"2026-12-18T12:00:00.500Z"}
+{"type":"item.started","timestamp":"2026-12-18T12:00:01.000Z","item":{"id":"item_1","type":"command_execution","command":"cargo test --quiet","status":"in_progress"}}
+{"type":"item.completed","timestamp":"2026-12-18T12:00:02.200Z","item":{"id":"item_1","type":"command_execution","command":"cargo test --quiet","aggregated_output":"EXEC_RAW_OUTPUT_DO_NOT_LEAK","exit_code":0,"status":"completed"}}
+{"type":"item.completed","timestamp":"2026-12-18T12:00:02.500Z","item":{"id":"item_2","type":"file_change","changes":[{"path":"/Users/dev/app/src/lib.rs","kind":"update"}],"status":"completed"}}
+{"type":"item.completed","timestamp":"2026-12-18T12:00:02.800Z","item":{"id":"item_3","type":"agent_message","text":"EXEC_RAW_PROSE_DO_NOT_LEAK"}}
+{"type":"turn.completed","timestamp":"2026-12-18T12:00:03.000Z","usage":{"input_tokens":4200,"cached_input_tokens":1200,"output_tokens":210}}
+{"type":"turn.started","timestamp":"2026-12-18T12:00:04.000Z"}
+{"type":"turn.completed","timestamp":"2026-12-18T12:00:05.000Z"}

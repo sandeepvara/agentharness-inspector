@@ -95,7 +95,8 @@ pub fn redact(matched: &str) -> String {
     format!("{prefix}***[redacted, {char_count} chars]")
 }
 
-fn scan_text(
+/// Scan an arbitrary string for secret patterns, appending redacted findings.
+pub fn scan_text_into(
     text: &str,
     location: &str,
     out: &mut Vec<SecretFinding>,
@@ -138,12 +139,12 @@ pub fn scan_trace(trace: &Trace) -> Vec<SecretFinding> {
         top.insert("run_id".to_string(), Value::String(trace.run_id.clone()));
     }
     let top_json = serde_json::to_string(&Value::Object(top)).unwrap_or_default();
-    scan_text(&top_json, "trace metadata", &mut findings, &mut seen);
+    scan_text_into(&top_json, "trace metadata", &mut findings, &mut seen);
 
     for s in &trace.steps {
         let raw_json = serde_json::to_string(&s.raw).unwrap_or_default();
         let loc = format!("step {}", s.index);
-        scan_text(&raw_json, &loc, &mut findings, &mut seen);
+        scan_text_into(&raw_json, &loc, &mut findings, &mut seen);
     }
     findings
 }
@@ -158,4 +159,18 @@ pub fn warning_lines(findings: &[SecretFinding]) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Replace any secret-looking substrings in `text` with their redacted form.
+pub fn redact_text(text: &str) -> String {
+    if !might_contain_secret(text) {
+        return text.to_string();
+    }
+    let mut out = text.to_string();
+    for (_name, rx) in PATTERNS.iter() {
+        out = rx
+            .replace_all(&out, |caps: &regex_lite::Captures| redact(&caps[0]))
+            .into_owned();
+    }
+    out
 }

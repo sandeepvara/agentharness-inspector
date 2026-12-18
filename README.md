@@ -18,7 +18,7 @@ Requires Python 3.10+. No runtime dependencies. MIT licensed.
 
 ### Python (default installation — v0.3.0 reference)
 
-Python remains the default installation while the Rust CLI (v0.4.0) runs in parallel during cross-platform parity verification.
+Python remains the default installation while the Rust CLI (v0.5.0) runs in parallel during cross-platform parity verification.
 
 ```bash
 git clone https://github.com/sandeepvara/agentharness-inspector.git
@@ -28,17 +28,19 @@ pip install -e .
 
 For development (tests): `pip install -e ".[dev]"`.
 
-### Rust standalone CLI (v0.4.0 — parallel release)
+### Rust standalone CLI (v0.5.0 — parallel release)
 
-The Rust CLI implements `inspect`, `check`, and `advise` with full schema, JSON, and exit-code parity against Python v0.3.0, plus streaming JSONL support and zero runtime dependencies.
+The Rust CLI implements `inspect`, `check`, `advise`, and native privacy-first **`import`** (Claude Code & OpenAI Codex session logs) with full schema, JSON, and exit-code parity against Python v0.3.0, streaming JSONL support, and zero runtime dependencies.
 
 - **Prebuilt binaries:** Download standalone executables for Linux x64, macOS (Apple Silicon & Intel), and Windows x64 from [GitHub Releases](https://github.com/sandeepvara/agentharness-inspector/releases).
 - **Build from source:**
 
 ```bash
 cd rust
-cargo build --release
+cargo build --release --locked
 ./target/release/agentharness inspect ../examples/traces/sample_context_bloat.json
+./target/release/agentharness import --source auto ../examples/imports/claude_code_session.jsonl -o /tmp/claude.json
+./target/release/agentharness check /tmp/claude.json --max-cost 0.50 --max-duplicate-calls 2
 ```
 
 See [docs/benchmarks.md](docs/benchmarks.md) for measured Python-vs-Rust execution time, memory usage, and binary size benchmarks (1.08 MB standalone binary; ~1 ms on small traces; 4.3x–14.2x faster and ~35% lower peak RSS on 10,000-step traces).
@@ -56,6 +58,21 @@ agentharness compare --models demo:grok,demo:openai,demo:claude,demo:ollama --de
 > The files in `examples/traces/` are **synthetic** sample traces made for demos, and `--demo` returns **simulated**, pre-written answers. Demo results do not measure any real model.
 
 ## Commands
+
+### Native Log Importers (Rust CLI v0.5.0)
+
+Import real **Claude Code** (`~/.claude/projects/<project>/<session>.jsonl`) and **OpenAI Codex** (rollout JSONL and `codex exec --json`) session logs into normalized traces in **privacy-first mode** (raw prompts, assistant prose, diffs, and raw tool outputs are stripped; secrets are scanned and redacted to `stderr`; cumulative/streaming tokens are deduplicated):
+
+```bash
+agentharness import --source auto ~/.claude/projects/<project>/<session>.jsonl -o trace.json
+agentharness import --source claude-code examples/imports/claude_code_session.jsonl -o claude.json
+agentharness import --source codex examples/imports/codex_rollout_session.jsonl -o codex.json
+agentharness inspect claude.json
+agentharness check claude.json --max-cost 0.50 --max-duplicate-calls 2
+agentharness advise claude.json --target agents-md
+```
+
+See [docs/importers.md](docs/importers.md) for format details, token accounting rules, and privacy guarantees.
 
 ### Core: Inspect, Enforce, Improve
 

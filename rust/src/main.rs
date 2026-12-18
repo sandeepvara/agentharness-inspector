@@ -1,9 +1,10 @@
-//! Command-line interface for AgentHarness Inspector (`inspect`, `check`, `advise`).
+//! Command-line interface for AgentHarness Inspector (`inspect`, `check`, `advise`, `import`).
 
 use agentharness::advisor::{build_advice, render as render_advice};
 use agentharness::checker::{
     CliThresholds, render_text as render_check, resolve_thresholds, run_check,
 };
+use agentharness::importers::{ImportSource, import_file};
 use agentharness::inspect::{
     inspect_trace, render_markdown as render_inspect_md, render_text as render_inspect_text,
 };
@@ -33,6 +34,8 @@ enum Commands {
     Check(CheckArgs),
     /// Suggest evidence-backed rules for AGENTS.md, CLAUDE.md or .cursorrules from a trace
     Advise(AdviseArgs),
+    /// Import a native Claude Code or OpenAI Codex session log into normalized trace JSON
+    Import(ImportArgs),
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -295,12 +298,94 @@ fn run_advise_cmd(args: AdviseArgs) -> i32 {
     0
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum CliImportSource {
+    /// Automatically detect the session log format
+    Auto,
+    /// Claude Code session log (JSONL or JSON)
+    #[value(name = "claude-code")]
+    ClaudeCode,
+    /// OpenAI Codex session log (rollout JSONL or codex exec --json)
+    Codex,
+}
+
+impl From<CliImportSource> for ImportSource {
+    fn from(s: CliImportSource) -> Self {
+        match s {
+            CliImportSource::Auto => ImportSource::Auto,
+            CliImportSource::ClaudeCode => ImportSource::ClaudeCode,
+            CliImportSource::Codex => ImportSource::Codex,
+        }
+    }
+}
+
+#[derive(Args)]
+struct ImportArgs {
+    /// Path to a native Claude Code or Codex log file (JSON or JSONL)
+    path: PathBuf,
+    /// Source agent log format
+    #[arg(long, value_enum, default_value_t = CliImportSource::Auto)]
+    source: CliImportSource,
+    /// Write normalized trace JSON to a new file instead of stdout (never overwrites)
+    #[arg(short = 'o', long)]
+    output: Option<PathBuf>,
+}
+
+fn run_import_cmd(args: ImportArgs) -> i32 {
+    if let Some(out) = &args.output {
+        if out.exists() {
+            eprintln!(
+                "error: refusing to overwrite existing file '{}'. `agentharness import` never overwrites files; choose a new path or omit --output to print to stdout.",
+                out.display()
+            );
+            return 2;
+        }
+        if let Some(parent) = out.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.exists()
+        {
+            eprintln!(
+                "error: output directory does not exist: {}",
+                parent.display()
+            );
+            return 2;
+        }
+    }
+
+    let result = match import_file(&args.path, args.source.into()) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return 2;
+        }
+    };
+
+    for w in &result.warnings {
+        eprintln!("warning: {w}");
+    }
+
+    let text = match serde_json::to_string_pretty(&result.trace_json) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("error: could not serialize normalized trace: {e}");
+            return 2;
+        }
+    };
+
+    if let Err(e) = write_or_print(&text, args.output.as_deref()) {
+        eprintln!("error: {e}");
+        return 2;
+    }
+    0
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let code = match cli.command {
         Commands::Inspect(args) => run_inspect_cmd(args),
         Commands::Check(args) => run_check_cmd(args),
         Commands::Advise(args) => run_advise_cmd(args),
+        Commands::Import(args) => run_import_cmd(args),
     };
     ExitCode::from(code as u8)
 }

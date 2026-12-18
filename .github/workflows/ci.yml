@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Python tests (${{ matrix.python-version }})
@@ -65,16 +68,27 @@ jobs:
       - name: Rust Clippy
         working-directory: rust
         run: cargo clippy --all-targets -- -D warnings
-      - name: Rust tests
+      - name: Rust tests (locked)
         working-directory: rust
-        run: cargo test
-      - name: Build Rust release binary
+        run: cargo test --locked
+      - name: Build Rust release binary (locked)
         working-directory: rust
-        run: cargo build --release
-      - name: Cross-language parity suite (Python v0.3.0 vs Rust v0.4.0)
+        run: cargo build --release --locked
+      - name: Cross-language parity suite (Python v0.3.0 vs Rust v0.5.0)
         env:
           AGENTHARNESS_REQUIRE_RUST_PARITY: "1"
         run: pytest -v tests/test_rust_parity.py
+      - name: Native importer smoke test (Claude Code & Codex)
+        run: |
+          BIN="rust/target/release/agentharness"
+          "$BIN" import --source auto examples/imports/claude_code_session.jsonl -o /tmp/ci_claude.json
+          "$BIN" inspect /tmp/ci_claude.json --format json > /dev/null
+          "$BIN" check /tmp/ci_claude.json --max-cost 1.00 --max-duplicate-calls 2 --max-replay-ratio 0.99 --max-retries 2 --max-file-edits 5
+          "$BIN" advise /tmp/ci_claude.json --target agents-md > /dev/null
+          "$BIN" import --source auto examples/imports/codex_rollout_session.jsonl -o /tmp/ci_codex.json
+          "$BIN" inspect /tmp/ci_codex.json --format json > /dev/null
+          "$BIN" check /tmp/ci_codex.json --max-cost 1.00 --max-duplicate-calls 2 --max-replay-ratio 0.99 --max-retries 2 --max-file-edits 5
+          "$BIN" import --source auto examples/imports/codex_exec_session.jsonl > /dev/null
 
   rust-cross-platform:
     name: Rust build (${{ matrix.target }})
@@ -100,9 +114,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Build release binary
+      - name: Build release binary (locked)
         working-directory: rust
-        run: cargo build --release --target ${{ matrix.target }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
       - name: Smoke test native binary
         if: matrix.target != 'x86_64-apple-darwin'
         shell: bash
@@ -112,3 +126,5 @@ jobs:
           "$BIN" inspect examples/traces/sample_context_bloat.json --format json > /dev/null
           "$BIN" check examples/traces/sample_efficient_run.json
           "$BIN" advise examples/traces/sample_context_bloat.json --target agents-md > /dev/null
+          "$BIN" import --source auto examples/imports/claude_code_session.jsonl > /dev/null
+          "$BIN" import --source auto examples/imports/codex_rollout_session.jsonl > /dev/null
