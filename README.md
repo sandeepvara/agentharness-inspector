@@ -2,7 +2,170 @@
 
 **Find token waste. Prevent expensive agent loops. Fix inefficient AI workflows.**
 
-A small, dependency-free Python CLI for AI coding-agent traces, built around three core capabilities:
+A small, local CLI for AI coding-agent traces. It reads normalized traces, or imports **Claude Code** and **OpenAI Codex** session logs directly, and reports where tokens and money go. Then it can fail CI when a run breaks your budget, and suggest rules for `AGENTS.md`, `CLAUDE.md` or `.cursorrules` that cite the steps behind each suggestion. Everything runs **offline with zero API keys**. MIT licensed.
+
+The current release is the **Rust CLI v0.5.0**, shipped as standalone binaries for Linux, macOS and Windows. The **Python v0.3.0** CLI stays available as the reference implementation (`inspect`, `check`, `advise`; it has no `import` command).
+
+## Quick install (Rust v0.5.0 standalone binary)
+
+Each archive contains a single `agentharness` executable (`agentharness.exe` on Windows). No runtime is required.
+
+```bash
+# Linux x64
+curl -fsSL -o agentharness.tar.gz https://github.com/sandeepvara/agentharness-inspector/releases/download/v0.5.0/agentharness-v0.5.0-x86_64-unknown-linux-gnu.tar.gz && tar xzf agentharness.tar.gz
+
+# macOS Apple Silicon
+curl -fsSL -o agentharness.tar.gz https://github.com/sandeepvara/agentharness-inspector/releases/download/v0.5.0/agentharness-v0.5.0-aarch64-apple-darwin.tar.gz && tar xzf agentharness.tar.gz
+
+# macOS Intel
+curl -fsSL -o agentharness.tar.gz https://github.com/sandeepvara/agentharness-inspector/releases/download/v0.5.0/agentharness-v0.5.0-x86_64-apple-darwin.tar.gz && tar xzf agentharness.tar.gz
+```
+
+```powershell
+# Windows x64 (PowerShell)
+curl.exe -fsSLO https://github.com/sandeepvara/agentharness-inspector/releases/download/v0.5.0/agentharness-v0.5.0-x86_64-pc-windows-msvc.zip; tar -xf agentharness-v0.5.0-x86_64-pc-windows-msvc.zip
+```
+
+Verify downloads against [`SHA256SUMS.txt`](https://github.com/sandeepvara/agentharness-inspector/releases/download/v0.5.0/SHA256SUMS.txt). To build from source or install the Python reference instead, see [Install](#install).
+
+## 30-second walkthrough
+
+The examples below use the sample files in this repository. `examples/traces/` holds **synthetic** demo traces, and `examples/imports/` holds sanitized example session logs. All output is real output from the v0.5.0 release binary; `[...]` marks lines left out.
+
+### 1. See what went wrong and how much it cost
+
+```text
+$ agentharness inspect examples/traces/sample_context_bloat.json
+AgentHarness Inspector - trace report
+========================================
+NOTE: this is a SYNTHETIC sample trace, not a real agent run.
+File:      examples/traces/sample_context_bloat.json
+Run ID:    synthetic-context-bloat-001
+Model:     claude-sonnet-4-5 (provider: anthropic)
+Task:      Find why tests/test_worker.py fails with TimeoutError and fix it
+Steps:     29 (15 LLM calls, 14 tool calls)
+
+Tokens
+  Input:   554,000
+  Output:  1,735
+  Total:   555,735
+[...]
+Estimated cost
+  $1.6880 (price key 'claude-sonnet-4-5': $3.0/1M in, $15.0/1M out)
+[...]
+Context replay and memory efficiency (estimates from LLM input_tokens)
+  Baseline (first LLM call):  2,400 tokens; peak 53,850 at step 28
+  History above baseline:     518,000 tokens (sum over LLM calls)
+  Replayed input tokens:      500,150 (replay ratio 90.3% of 554,000 LLM input tokens)
+  Monotonic steps:            14 of 14 transitions; longest run without a drop: 15 LLM calls
+  Compaction events:          0 (tokens dropped: 0)
+  Largest context jumps (downstream replay cost = jump x later LLM calls)
+      steps 8 -> 10: +19,300 (37.5% of growth) after read_file @ step 9; 9 later LLM call(s), downstream replay up to 173,700
+      steps 4 -> 6: +18,400 (35.8% of growth) after read_file @ step 5; 11 later LLM call(s), downstream replay up to 202,400
+      steps 6 -> 8: +3,800 (7.4% of growth) after read_file @ step 7; 10 later LLM call(s), downstream replay up to 38,000
+  Prompt cache:               51,300 cached of 554,000 input tokens (9.3% hit rate, 15 of 15 LLM calls report cache)
+[...]
+```
+
+What it shows: 554,000 input tokens at an estimated $1.6880, with 90.3% of that input being re-sent context. Two large `read_file` outputs (steps 5 and 9) account for up to 202,400 + 173,700 = 376,100 downstream replayed tokens, and the context was never compacted.
+
+### 2. Stop the same regression in CI
+
+```text
+$ agentharness check examples/traces/sample_context_bloat.json --max-cost 0.50 --max-replay-ratio 0.80
+AgentHarness check - CI budget gate
+========================================
+NOTE: this is a SYNTHETIC sample trace, not a real agent run.
+File:    examples/traces/sample_context_bloat.json
+Model:   claude-sonnet-4-5
+Policy:  [configured] only the thresholds given by flags/--config are evaluated: max_cost=0.50, max_replay_ratio=0.80
+
+  Metric          Actual   Limit       Result
+  --------------  -------  ----------  ------
+  total_cost_usd  $1.6880  <= $0.5000  FAIL
+  replay_ratio    0.9028   <= 0.8000   FAIL
+
+Failures
+  FAIL total_cost_usd: total_cost_usd $1.6880 violates the limit (<= $0.5000).
+       - 554,000 input + 1,735 output tokens at $3.0/1M in, $15.0/1M out (price key 'claude-sonnet-4-5')
+  FAIL replay_ratio: replay_ratio 0.9028 violates the limit (<= 0.8000).
+       - 500,150 of 554,000 LLM input tokens were replayed context; 0 compaction event(s), longest run without a context drop: 15 LLM calls
+       - jump +19,300 tokens between steps 8 and 10 after read_file (step 9): up to 173,700 downstream replayed tokens
+       - jump +18,400 tokens between steps 4 and 6 after read_file (step 5): up to 202,400 downstream replayed tokens
+
+Result: FAIL (0/2 checks passed; failed: total_cost_usd, replay_ratio) - exit code 1
+$ echo $?
+1
+```
+
+Exit codes are `0` pass, `1` budget failed, `2` error. See [docs/ci-gate.md](docs/ci-gate.md) for all thresholds and a GitHub Actions example.
+
+### 3. Get a concrete rule, with the evidence behind it
+
+````text
+$ agentharness advise examples/traces/sample_context_bloat.json --target agents-md
+## Suggested rules for AGENTS.md (AgentHarness Inspector)
+[...]
+### 1. Keep large tool outputs out of the context
+
+- **Observed problem:** A single step added +19,300 input tokens (38% of all context growth) and that output stayed in context.
+- **Supporting evidence:**
+  - Input tokens grew from 25,600 at step 8 to 44,900 at step 10 (+19,300).
+  - Tool call(s) between those LLM calls: `read_file` at step 9.
+  - The first prompt (baseline) was 2,400 tokens, so this jump added at least one full baseline.
+  - Re-sent on the 9 later LLM call(s): up to 173,700 downstream replayed tokens.
+- **Suggested behavioral change:** Do not read whole log files into context. Search them first (e.g. grep for the error), then read only the matching lines with a small surrounding range, or the last N lines.
+- **Expected benefit:** Removing most of that +19,300-token output would avoid up to 173,700 replayed input tokens on later turns of runs like this one.
+[...]
+````
+
+This run produced 6 suggestions in total; the full output is shown under [`advise`](#agentharness-advise-tracejson---target-agents-mdclaude-mdcursorrulesjson---json--o-file) below.
+
+### 4. Run it on your own Claude Code or Codex logs
+
+```text
+$ agentharness import --source auto examples/imports/claude_code_session.jsonl -o trace.json
+Wrote trace.json
+```
+
+```text
+warning: Possible secret detected in raw input (openai_or_anthropic_api_key) at record 4: sk-p***[redacted, 35 chars]. Stripped from normalized output.
+```
+(printed to `stderr`)
+
+`--source auto` detected the Claude Code format. The resulting `trace.json` is privacy-first: raw prompts, responses and tool outputs are left out, and only the metadata needed for diagnostics is kept:
+
+```json
+  "import_metadata": {
+    "privacy_mode": "strict",
+    "records_read": 12,
+    "secret_warnings_count": 1,
+    "skipped_lines": 0,
+    "source": "claude-code"
+  },
+  "model": "claude-sonnet-4-5",
+  "notes": "Imported from Claude Code session log (privacy-first: raw prompts, responses, and tool outputs omitted; 0 malformed line(s) skipped; 1 secret warning(s) redacted).",
+```
+
+The imported trace works with the same commands:
+
+```text
+$ agentharness inspect trace.json
+[...]
+Steps:     12 (5 LLM calls, 7 tool calls)
+
+Tokens
+  Input:   41,900
+  Output:  535
+  Total:   42,435
+[...]
+```
+
+On your own machine, point it at a real log, for example `agentharness import --source auto ~/.claude/projects/<project>/<session>.jsonl -o trace.json`. Format details: [docs/importers.md](docs/importers.md).
+
+---
+
+Three core capabilities:
 
 1. **Inspect** (`agentharness inspect`): understand where tokens and money are wasted: token usage, cost, failed and repeated tool calls, context replay, large context jumps, cache hit rate and repeated file edits.
 2. **Enforce** (`agentharness check`): stop cost and efficiency regressions in CI with configurable budgets and exit codes (new in v0.3.0).
@@ -12,7 +175,7 @@ Secondary capabilities: **`benchmark`** runs 5 reproducible coding tasks against
 
 All analysis works on one normalized trace schema ([docs/trace-format.md](docs/trace-format.md)), which future importers and guardrails will also target. Everything works **offline with zero API keys** thanks to clearly labeled synthetic sample traces and a simulated demo provider.
 
-Requires Python 3.10+. No runtime dependencies. MIT licensed.
+Requires Python 3.10+ for the Python reference. No runtime dependencies. MIT licensed.
 
 ## Install
 
