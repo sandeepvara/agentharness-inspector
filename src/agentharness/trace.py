@@ -28,6 +28,7 @@ class Step:
     tool_name: str | None = None
     tool_args: Any = None
     error_message: str | None = None
+    cached_input_tokens: int | None = None
     raw: dict = field(default_factory=dict, repr=False)
 
 
@@ -109,6 +110,17 @@ def parse_trace(data: Any, path: str = "<memory>") -> Trace:
             raise TraceError(f"steps[{i}] is a tool_call but has no 'tool_name'")
         if stype == "llm_call" and raw.get("input_tokens") is None and raw.get("output_tokens") is None:
             warnings.append(f"steps[{i}] (llm_call) has no token counts; counted as 0")
+        cached = _int_or_none(raw.get("cached_input_tokens"), f"steps[{i}].cached_input_tokens")
+        if cached is not None:
+            if stype != "llm_call":
+                warnings.append(f"steps[{i}] is a {stype}; 'cached_input_tokens' is ignored")
+                cached = None
+            else:
+                inp = _int_or_none(raw.get("input_tokens"), f"steps[{i}].input_tokens") or 0
+                if cached > inp:
+                    raise TraceError(
+                        f"steps[{i}].cached_input_tokens ({cached}) cannot be greater than input_tokens ({inp})"
+                    )
         steps.append(
             Step(
                 index=int(raw.get("index", i)),
@@ -120,6 +132,7 @@ def parse_trace(data: Any, path: str = "<memory>") -> Trace:
                 tool_name=str(tool_name) if tool_name is not None else None,
                 tool_args=raw.get("tool_args"),
                 error_message=raw.get("error_message"),
+                cached_input_tokens=cached,
                 raw=raw,
             )
         )

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from typing import Any
 
+from agentharness.context_analysis import analyze_context, context_recommendations
 from agentharness.pricing import PRICING_NOTE, estimate_cost, lookup_price
 from agentharness.trace import Trace, canonical_args
 
@@ -159,7 +160,8 @@ def inspect_trace(trace: Trace, pricing: dict | None = None) -> dict[str, Any]:
         },
         "warnings": list(trace.warnings),
     }
-    result["recommendations"] = recommend(result)
+    result["context_analysis"] = analyze_context(trace)
+    result["recommendations"] = recommend(result) + context_recommendations(result["context_analysis"])
     return result
 
 

@@ -24,5 +24,7 @@ jobs:
       - name: Smoke test CLI (offline demo)
         run: |
           agentharness inspect examples/traces/sample_coding_run.json
+          agentharness inspect examples/traces/sample_context_bloat.json
+          agentharness inspect examples/traces/sample_context_bloat.json --format json > /dev/null
           agentharness benchmark --model demo:grok --demo
           agentharness compare --models demo:grok,demo:openai,demo:claude,demo:ollama --demo

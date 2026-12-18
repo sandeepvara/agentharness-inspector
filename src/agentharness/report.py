@@ -78,6 +78,7 @@ def inspect_text(r: dict[str, Any]) -> str:
             f"${p['input']}/1M in, ${p['output']}/1M out)"
         )
     L.append(f"  {c['note']}")
+    L.extend(_context_text(r.get("context_analysis")))
     L.append("")
     L.append("Recommendations")
     for i, rec in enumerate(r["recommendations"], 1):
@@ -115,10 +116,119 @@ def inspect_markdown(r: dict[str, Any]) -> str:
         L += ["", "## Tool calls by tool", "", "| Tool | Calls | Failures |", "|---|---|---|"]
         for name, v in f["by_tool"].items():
             L.append(f"| {name} | {v['calls']} | {v['failures']} |")
+    L.extend(_context_markdown(r.get("context_analysis")))
     L += ["", "## Recommendations", ""]
     L += [f"{i}. {rec}" for i, rec in enumerate(r["recommendations"], 1)]
     L += ["", f"_{c['note']}_"]
     return "\n".join(L)
+
+
+def _pct(x: float | None) -> str:
+    return "-" if x is None else f"{x:.1%}"
+
+
+def _tools_short(tools: list[dict[str, Any]]) -> str:
+    if not tools:
+        return "no tool call in between"
+    return ", ".join(f"{t['tool_name']} @ step {t['step_index']}" for t in tools)
+
+
+def _context_text(ca: dict[str, Any] | None) -> list[str]:
+    if not ca:
+        return []
+    rp, cp, cache, sv = ca["replay"], ca["compaction"], ca["cache"], ca["compaction_savings_estimate"]
+    L = ["", "Context replay and memory efficiency (estimates from LLM input_tokens)"]
+    if ca["llm_calls"] == 0:
+        L.append("  No LLM calls in this trace.")
+        return L
+    L.append(
+        f"  Baseline (first LLM call):  {ca['baseline_input_tokens']:,} tokens; "
+        f"peak {ca['peak_input_tokens']:,} at step {ca['peak_step_index']}"
+    )
+    L.append(f"  History above baseline:     {ca['history_above_baseline_tokens']:,} tokens (sum over LLM calls)")
+    if ca["llm_calls"] < 2:
+        L.append("  Only one LLM call; replay needs at least two.")
+        return L
+    L.append(
+        f"  Replayed input tokens:      {rp['replayed_input_tokens']:,} "
+        f"(replay ratio {_pct(rp['replay_ratio'])} of {ca['total_llm_input_tokens']:,} LLM input tokens)"
+    )
+    L.append(
+        f"  Monotonic steps:            {rp['monotonic_steps']} of {rp['transitions']} transitions; "
+        f"longest run without a drop: {rp['longest_monotonic_run_llm_calls']} LLM calls"
+    )
+    L.append(f"  Compaction events:          {cp['compaction_events']} (tokens dropped: {cp['tokens_dropped']:,})")
+    for e in cp["events"]:
+        L.append(
+            f"      steps {e['from_step_index']} -> {e['to_step_index']}: "
+            f"{e['prev_input_tokens']:,} -> {e['curr_input_tokens']:,} (-{e['dropped_tokens']:,})"
+        )
+    if ca["spikes"]["top"]:
+        L.append("  Largest context jumps (downstream replay cost = jump x later LLM calls)")
+        for sp in ca["spikes"]["top"]:
+            L.append(
+                f"      steps {sp['from_step_index']} -> {sp['to_step_index']}: +{sp['jump_tokens']:,} "
+                f"({_pct(sp['share_of_total_growth'])} of growth) after {_tools_short(sp['attributed_tool_calls'])}; "
+                f"{sp['llm_calls_after']} later LLM call(s), downstream replay up to {sp['downstream_replay_cost']:,}"
+            )
+    if cache["reported"]:
+        L.append(
+            f"  Prompt cache:               {cache['cached_input_tokens']:,} cached of "
+            f"{cache['input_tokens_on_reporting_calls']:,} input tokens "
+            f"({_pct(cache['cache_hit_rate'])} hit rate, {cache['llm_calls_reporting_cache']} of "
+            f"{cache['llm_calls']} LLM calls report cache)"
+        )
+    else:
+        L.append("  Prompt cache:               not reported (no cached_input_tokens in trace)")
+    L.append(
+        f"  Compaction savings (est.):  {sv['estimated_savings_tokens']:,} tokens "
+        f"({_pct(sv['estimated_savings_share_of_input'])} of LLM input)"
+    )
+    L.append(f"      assumption: {sv['assumption']}")
+    if sv.get("estimated_uncached_savings_tokens") is not None:
+        L.append(f"      of which uncached (est.): {sv['estimated_uncached_savings_tokens']:,} tokens")
+    th = ca["edit_thrash"]["repeatedly_edited_files"]
+    if th:
+        L.append(
+            "  Repeatedly edited files:    "
+            + "; ".join(f"{f['path']} x{f['edits']}" for f in th)
+        )
+    return L
+
+
+def _context_markdown(ca: dict[str, Any] | None) -> list[str]:
+    if not ca:
+        return []
+    rp, cp, cache, sv = ca["replay"], ca["compaction"], ca["cache"], ca["compaction_savings_estimate"]
+    L = ["", "## Context replay and memory efficiency", "", "| Metric | Value |", "|---|---|"]
+    L.append(f"| LLM calls | {ca['llm_calls']} |")
+    L.append(f"| Baseline input tokens (first LLM call) | {ca['baseline_input_tokens']:,} |")
+    L.append(f"| Peak input tokens | {ca['peak_input_tokens']:,} (step {ca['peak_step_index']}) |")
+    L.append(f"| History above baseline | {ca['history_above_baseline_tokens']:,} |")
+    L.append(f"| Replayed input tokens (est.) | {rp['replayed_input_tokens']:,} |")
+    L.append(f"| Replay ratio | {_pct(rp['replay_ratio'])} |")
+    L.append(f"| Monotonic steps | {rp['monotonic_steps']} of {rp['transitions']} |")
+    L.append(f"| Longest run without a drop | {rp['longest_monotonic_run_llm_calls']} LLM calls |")
+    L.append(f"| Compaction events | {cp['compaction_events']} ({cp['tokens_dropped']:,} tokens dropped) |")
+    if cache["reported"]:
+        L.append(f"| Prompt cache hit rate | {_pct(cache['cache_hit_rate'])} ({cache['cached_input_tokens']:,} cached) |")
+    else:
+        L.append("| Prompt cache hit rate | not reported |")
+    L.append(f"| Compaction savings (est.) | {sv['estimated_savings_tokens']:,} tokens |")
+    if sv.get("estimated_uncached_savings_tokens") is not None:
+        L.append(f"| &nbsp;&nbsp;of which uncached (est.) | {sv['estimated_uncached_savings_tokens']:,} |")
+    if ca["spikes"]["top"]:
+        L += ["", "### Largest context jumps", "",
+              "| Steps | Jump | Share of growth | After tool call(s) | Later LLM calls | Downstream replay cost |",
+              "|---|---|---|---|---|---|"]
+        for sp in ca["spikes"]["top"]:
+            L.append(
+                f"| {sp['from_step_index']} -> {sp['to_step_index']} | +{sp['jump_tokens']:,} | "
+                f"{_pct(sp['share_of_total_growth'])} | {_tools_short(sp['attributed_tool_calls'])} | "
+                f"{sp['llm_calls_after']} | {sp['downstream_replay_cost']:,} |"
+            )
+    L += ["", f"_Savings assumption: {sv['assumption']}_"]
+    return L
 
 
 # ------------------------------------------------------------------ benchmark / compare

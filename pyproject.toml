@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentharness-inspector"
-version = "0.1.0"
+version = "0.2.0"
 description = "CLI to inspect AI coding-agent traces and benchmark models on reproducible coding tasks"
 readme = "README.md"
 license = { text = "MIT" }

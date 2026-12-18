@@ -8,7 +8,7 @@ from conftest import llm, make_trace, tool
 
 def test_load_all_sample_traces(examples_dir):
     files = sorted(examples_dir.glob("*.json"))
-    assert len(files) == 3
+    assert len(files) == 4
     for f in files:
         t = load_trace(f)
         assert t.synthetic is True, f"{f.name} must be labeled synthetic"
