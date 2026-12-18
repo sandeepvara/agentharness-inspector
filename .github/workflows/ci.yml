@@ -28,3 +28,19 @@ jobs:
           agentharness inspect examples/traces/sample_context_bloat.json --format json > /dev/null
           agentharness benchmark --model demo:grok --demo
           agentharness compare --models demo:grok,demo:openai,demo:claude,demo:ollama --demo
+      - name: CI budget gate (check) and rules generator (advise)
+        run: |
+          # clean trace passes the default policy (exit 0)
+          agentharness check examples/traces/sample_efficient_run.json
+          # bloated trace must fail with exit code 1
+          set +e
+          agentharness check examples/traces/sample_context_bloat.json
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then echo "expected exit code 1, got $code"; exit 1; fi
+          agentharness check examples/traces/sample_context_bloat.json --json > /dev/null || test $? -eq 1
+          agentharness check examples/traces/sample_coding_run.json --max-cost 0.50 --max-replay-ratio 0.90 --max-duplicate-calls 2
+          agentharness advise examples/traces/sample_context_bloat.json --target agents-md
+          agentharness advise examples/traces/sample_context_bloat.json --target claude-md
+          agentharness advise examples/traces/sample_context_bloat.json --target cursorrules
+          agentharness advise examples/traces/sample_efficient_run.json --json > /dev/null

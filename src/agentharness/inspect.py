@@ -7,6 +7,7 @@ from typing import Any
 
 from agentharness.context_analysis import analyze_context, context_recommendations
 from agentharness.pricing import PRICING_NOTE, estimate_cost, lookup_price
+from agentharness.secrets_scan import scan_trace, warning_lines
 from agentharness.trace import Trace, canonical_args
 
 REPEAT_CATEGORIES = ("exact_duplicate", "retry_after_error", "iterative_exploration")
@@ -160,6 +161,13 @@ def inspect_trace(trace: Trace, pricing: dict | None = None) -> dict[str, Any]:
         },
         "warnings": list(trace.warnings),
     }
+    findings = scan_trace(trace)
+    result["sensitive_findings"] = findings
+    result["warnings"] += warning_lines(findings)
+    if result["cost"]["estimated_usd"] is None and total_tokens:
+        result["cost"]["status"] = "unknown"
+    else:
+        result["cost"]["status"] = "known" if result["cost"]["estimated_usd"] is not None else "no_tokens"
     result["context_analysis"] = analyze_context(trace)
     result["recommendations"] = recommend(result) + context_recommendations(result["context_analysis"])
     return result

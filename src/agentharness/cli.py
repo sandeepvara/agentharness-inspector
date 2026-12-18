@@ -1,4 +1,4 @@
-"""Command-line interface: agentharness inspect | benchmark | compare."""
+"""Command-line interface: agentharness inspect | check | advise | benchmark | compare."""
 
 from __future__ import annotations
 
@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Sequence
 
 from agentharness import __version__
+from agentharness.advisor import TARGETS, build_advice, render as render_advice
 from agentharness.benchmarks.tasks import TASK_IDS, get_tasks
+from agentharness.checker import CheckConfigError, THRESHOLDS, render_text as render_check, resolve_thresholds, run_check
 from agentharness.inspect import inspect_trace
 from agentharness.pricing import load_pricing
 from agentharness.providers.base import ProviderError, get_provider
@@ -39,6 +41,49 @@ def cmd_inspect(args: argparse.Namespace) -> int:
         text = inspect_markdown(result)
     else:
         text = inspect_text(result)
+    _write_or_print(text, args.output)
+    return 0
+
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    try:
+        trace = load_trace(args.trace)
+        pricing = load_pricing(args.pricing)
+        cli_vals = {k: getattr(args, k) for k in THRESHOLDS}
+        thresholds, policy = resolve_thresholds(cli_vals, args.config)
+    except (TraceError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    res = run_check(trace, thresholds, policy, pricing)
+    as_json = args.json or args.format == "json"
+    _write_or_print(to_json(res) if as_json else render_check(res), args.output)
+    return res["exit_code"]
+
+
+def cmd_advise(args: argparse.Namespace) -> int:
+    target = "json" if args.json else args.target
+    if args.output:
+        out = Path(args.output)
+        if out.exists():
+            print(
+                f"error: refusing to overwrite existing file '{out}'. `agentharness advise` never overwrites "
+                "files; choose a new path, or review the stdout output and merge it yourself.",
+                file=sys.stderr,
+            )
+            return 2
+        if out.parent and not out.parent.exists():
+            print(f"error: output directory does not exist: {out.parent}", file=sys.stderr)
+            return 2
+    try:
+        trace = load_trace(args.trace)
+        pricing = load_pricing(args.pricing)
+    except (TraceError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    advice = build_advice(trace, pricing)
+    advice["target"] = target
+    text = to_json(advice) if target == "json" else render_advice(advice, target)
     _write_or_print(text, args.output)
     return 0
 
@@ -112,7 +157,11 @@ def _add_bench_options(p: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agentharness",
-        description="Inspect AI coding-agent traces and benchmark models on reproducible coding tasks.",
+        description=(
+            "Find token waste. Prevent expensive agent loops. Fix inefficient AI workflows. "
+            "inspect: understand where resources are wasted; check: enforce cost/efficiency budgets in CI; "
+            "advise: generate evidence-backed agent rules; benchmark/compare: evaluate models."
+        ),
     )
     parser.add_argument("--version", action="version", version=f"agentharness {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -123,6 +172,46 @@ def build_parser() -> argparse.ArgumentParser:
     pi.add_argument("--output", "-o", help="write the report to this file instead of stdout")
     pi.add_argument("--pricing", help="JSON file overriding the built-in price table")
     pi.set_defaults(func=cmd_inspect)
+
+    pc_ = sub.add_parser(
+        "check",
+        help="CI budget gate: fail (exit 1) if a trace exceeds cost/efficiency thresholds",
+        description=(
+            "Check a trace against thresholds. If any threshold flag or --config is given, only those "
+            "thresholds are evaluated (flags override --config). If none are given, the [default policy] is "
+            "evaluated: max_cost=1.00, max_replay_ratio=0.80, max_duplicate_calls=2, max_retries=3, "
+            "max_file_edits=3. Exit codes: 0 pass, 1 threshold failed, 2 invalid input/usage."
+        ),
+    )
+    pc_.add_argument("trace", help="path to a trace JSON file")
+    pc_.add_argument("--max-cost", type=float, help="max estimated cost in USD")
+    pc_.add_argument("--max-replay-ratio", type=float, help="max replay ratio, 0.0-1.0")
+    pc_.add_argument("--max-duplicate-calls", type=int, help="max exact-duplicate tool calls")
+    pc_.add_argument("--max-tokens", type=int, help="max total tokens (input + output)")
+    pc_.add_argument("--max-retries", type=int, help="max retries after a failed call of the same tool")
+    pc_.add_argument("--max-file-edits", type=int, help="max edits to any single file")
+    pc_.add_argument("--min-cache-hit-rate", type=float, help="min prompt-cache hit rate, 0.0-1.0")
+    pc_.add_argument("--config", help="JSON file of thresholds, e.g. {\"max_cost\": 0.5}")
+    pc_.add_argument("--json", action="store_true", help="print structured JSON (same as --format json)")
+    pc_.add_argument("--format", choices=["text", "json"], default="text")
+    pc_.add_argument("--output", "-o", help="write the result to this file instead of stdout")
+    pc_.add_argument("--pricing", help="JSON file overriding the built-in price table")
+    pc_.set_defaults(func=cmd_check)
+
+    pa = sub.add_parser(
+        "advise",
+        help="suggest evidence-backed rules for AGENTS.md, CLAUDE.md or .cursorrules from a trace",
+        description=(
+            "Print evidence-backed rule suggestions for human review. Output goes to stdout by default; "
+            "--output refuses to overwrite an existing file."
+        ),
+    )
+    pa.add_argument("trace", help="path to a trace JSON file")
+    pa.add_argument("--target", choices=list(TARGETS), default="agents-md", help="output style (default: agents-md)")
+    pa.add_argument("--json", action="store_true", help="print structured JSON (same as --target json)")
+    pa.add_argument("--output", "-o", help="write to this NEW file (refuses to overwrite an existing file)")
+    pa.add_argument("--pricing", help="JSON file overriding the built-in price table")
+    pa.set_defaults(func=cmd_advise)
 
     pb = sub.add_parser("benchmark", help="run the coding benchmark suite on one model")
     pb.add_argument("--model", required=True, help="provider:model, e.g. grok:grok-4, openai:gpt-4o-mini, anthropic:claude-sonnet-4-5, ollama:llama3, demo:grok")

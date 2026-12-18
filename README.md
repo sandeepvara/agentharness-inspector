@@ -1,12 +1,16 @@
 # AgentHarness Inspector
 
-A small, dependency-free Python CLI that helps you **measure AI coding agents**:
+**Find token waste. Prevent expensive agent loops. Fix inefficient AI workflows.**
 
-- **`inspect`** analyzes an agent execution trace (JSON) and reports token usage, execution time, failed tool calls, *categorized* repeated tool calls, estimated API cost, context-replay and memory-efficiency diagnostics (v0.2.0), and optimization tips based only on the numbers in that trace.
-- **`benchmark`** runs 5 reproducible coding tasks against one model and grades the answers automatically.
-- **`compare`** runs the same suite on several models side by side (Grok, OpenAI, Anthropic Claude, local Ollama).
+A small, dependency-free Python CLI for AI coding-agent traces, built around three core capabilities:
 
-Everything works **offline with zero API keys** thanks to clearly labeled synthetic sample traces and a simulated demo provider.
+1. **Inspect** (`agentharness inspect`): understand where tokens and money are wasted: token usage, cost, failed and repeated tool calls, context replay, large context jumps, cache hit rate and repeated file edits.
+2. **Enforce** (`agentharness check`): stop cost and efficiency regressions in CI with configurable budgets and exit codes (new in v0.3.0).
+3. **Improve** (`agentharness advise`): generate evidence-backed rule suggestions for `AGENTS.md`, `CLAUDE.md` and `.cursorrules`, where every suggestion cites the exact steps, tools, tokens or files behind it (new in v0.3.0).
+
+Secondary capabilities: **`benchmark`** runs 5 reproducible coding tasks against one model with automatic grading, and **`compare`** runs the same suite on several models side by side (Grok, OpenAI, Anthropic Claude, local Ollama).
+
+All analysis works on one normalized trace schema ([docs/trace-format.md](docs/trace-format.md)), which future importers and guardrails will also target. Everything works **offline with zero API keys** thanks to clearly labeled synthetic sample traces and a simulated demo provider.
 
 Requires Python 3.10+. No runtime dependencies. MIT licensed.
 
@@ -24,6 +28,8 @@ For development (tests): `pip install -e ".[dev]"`.
 
 ```bash
 agentharness inspect examples/traces/sample_coding_run.json
+agentharness check examples/traces/sample_context_bloat.json
+agentharness advise examples/traces/sample_context_bloat.json --target agents-md
 agentharness benchmark --model demo:grok --demo
 agentharness compare --models demo:grok,demo:openai,demo:claude,demo:ollama --demo
 ```
@@ -31,6 +37,8 @@ agentharness compare --models demo:grok,demo:openai,demo:claude,demo:ollama --de
 > The files in `examples/traces/` are **synthetic** sample traces made for demos, and `--demo` returns **simulated**, pre-written answers. Demo results do not measure any real model.
 
 ## Commands
+
+### Core: Inspect, Enforce, Improve
 
 ### `agentharness inspect <trace.json> [--format text|json|markdown] [-o FILE] [--pricing FILE]`
 
@@ -216,6 +224,136 @@ Recommendations
   10. File 'src/server/worker.py' was edited 3 times (steps 13, 19, 25). Repeated edits to one file can be normal iteration or back-and-forth changes; review them for oscillation.
 ```
 
+### `agentharness check <trace.json> [--max-cost USD] [--max-replay-ratio R] [--max-duplicate-calls N] [--max-tokens N] [--max-retries N] [--max-file-edits N] [--min-cache-hit-rate R] [--config budget.json] [--json] [-o FILE]`
+
+The CI budget gate. Exit code `0` = all evaluated thresholds pass, `1` = at least one fails, `2` = invalid input or usage.
+
+- With **no** threshold flags and no `--config`, a labeled **`[default policy]`** is evaluated: `max_cost=1.00`, `max_replay_ratio=0.80`, `max_duplicate_calls=2`, `max_retries=3`, `max_file_edits=3`.
+- With **any** threshold flag or `--config`, **only** those thresholds are evaluated (`[configured]`); flags override the config file.
+- If the model's price is unknown, cost is reported as `unknown`, never $0.00, and `--max-cost` fails because the cost could not be verified.
+- `--json` gives structured output (`passed`, `trace`, `checks[]` with metric, actual, threshold, passed, explanation, evidence, and `summary`).
+
+Details, metric definitions and a GitHub Actions workflow: [docs/ci-gate.md](docs/ci-gate.md), [docs/metrics.md](docs/metrics.md).
+
+Example (real output, on a synthetic sample trace; exits with code 1):
+
+```text
+$ agentharness check examples/traces/sample_context_bloat.json
+AgentHarness check - CI budget gate
+========================================
+NOTE: this is a SYNTHETIC sample trace, not a real agent run.
+File:    examples/traces/sample_context_bloat.json
+Model:   claude-sonnet-4-5
+Policy:  [default policy] no threshold flags or --config given, so the built-in defaults are evaluated: max_cost=1.00, max_replay_ratio=0.80, max_duplicate_calls=2, max_retries=3, max_file_edits=3
+
+  Metric                Actual   Limit       Result
+  --------------------  -------  ----------  ------
+  total_cost_usd        $1.6880  <= $1.0000  FAIL
+  replay_ratio          0.9028   <= 0.8000   FAIL
+  duplicate_tool_calls  0        <= 2        PASS
+  retry_loops           3        <= 3        PASS
+  repeated_file_edits   3        <= 3        PASS
+
+Failures
+  FAIL total_cost_usd: total_cost_usd $1.6880 violates the limit (<= $1.0000).
+       - 554,000 input + 1,735 output tokens at $3.0/1M in, $15.0/1M out (price key 'claude-sonnet-4-5')
+  FAIL replay_ratio: replay_ratio 0.9028 violates the limit (<= 0.8000).
+       - 500,150 of 554,000 LLM input tokens were replayed context; 0 compaction event(s), longest run without a context drop: 15 LLM calls
+       - jump +19,300 tokens between steps 8 and 10 after read_file (step 9): up to 173,700 downstream replayed tokens
+       - jump +18,400 tokens between steps 4 and 6 after read_file (step 5): up to 202,400 downstream replayed tokens
+
+Result: FAIL (3/5 checks passed; failed: total_cost_usd, replay_ratio) - exit code 1
+```
+
+GitHub Actions snippet:
+
+```yaml
+- name: Check agent traces against the budget
+  run: |
+    pip install git+https://github.com/sandeepvara/agentharness-inspector.git
+    for trace in agent-traces/*.json; do
+      agentharness check "$trace" --config budget.json
+    done
+```
+
+### `agentharness advise <trace.json> [--target agents-md|claude-md|cursorrules|json] [--json] [-o FILE]`
+
+Turns the waste signals found in a trace into rule suggestions for your agent instruction files. Every suggestion has four parts: **Observed problem**, **Supporting evidence** (exact steps, tools, token counts, files), **Suggested behavioral change**, and **Expected benefit**. Nothing generic is added; a trace with no detected waste signal gets "No rule changes are recommended based on this trace."
+
+Signals: large tool output that is replayed on later turns, high context replay without compaction, repeated edits to one file, exact duplicate tool calls, consecutive failures of the same tool, and low prompt-cache hit rate (when cache data is reported).
+
+Output goes to **stdout for human review**. `advise` never edits `AGENTS.md`, `CLAUDE.md` or `.cursorrules`; if `--output` points to an existing file it refuses to overwrite it and exits with code 2. Suggestions are proposals: review them before adding them to your files.
+
+Example (real output, on a synthetic sample trace):
+
+```text
+$ agentharness advise examples/traces/sample_context_bloat.json --target agents-md
+## Suggested rules for AGENTS.md (AgentHarness Inspector)
+
+Generated by AgentHarness Inspector from `examples/traces/sample_context_bloat.json` (run `synthetic-context-bloat-001`, model `claude-sonnet-4-5`). NOTE: synthetic sample trace, not a real agent run.
+Review these suggestions before adding them. Each one is backed by evidence from this trace.
+
+### 1. Keep large tool outputs out of the context
+
+- **Observed problem:** A single step added +19,300 input tokens (38% of all context growth) and that output stayed in context.
+- **Supporting evidence:**
+  - Input tokens grew from 25,600 at step 8 to 44,900 at step 10 (+19,300).
+  - Tool call(s) between those LLM calls: `read_file` at step 9.
+  - The first prompt (baseline) was 2,400 tokens, so this jump added at least one full baseline.
+  - Re-sent on the 9 later LLM call(s): up to 173,700 downstream replayed tokens.
+- **Suggested behavioral change:** Do not read whole log files into context. Search them first (e.g. grep for the error), then read only the matching lines with a small surrounding range, or the last N lines.
+- **Expected benefit:** Removing most of that +19,300-token output would avoid up to 173,700 replayed input tokens on later turns of runs like this one.
+
+### 2. Keep large tool outputs out of the context
+
+- **Observed problem:** A single step added +18,400 input tokens (36% of all context growth) and that output stayed in context.
+- **Supporting evidence:**
+  - Input tokens grew from 3,400 at step 4 to 21,800 at step 6 (+18,400).
+  - Tool call(s) between those LLM calls: `read_file` at step 5.
+  - The first prompt (baseline) was 2,400 tokens, so this jump added at least one full baseline.
+  - Re-sent on the 11 later LLM call(s): up to 202,400 downstream replayed tokens.
+- **Suggested behavioral change:** Do not read whole log files into context. Search them first (e.g. grep for the error), then read only the matching lines with a small surrounding range, or the last N lines.
+- **Expected benefit:** Removing most of that +18,400-token output would avoid up to 202,400 replayed input tokens on later turns of runs like this one.
+
+### 3. Compact or reset context before it keeps growing
+
+- **Observed problem:** An estimated 90% of all LLM input tokens were re-sent history.
+- **Supporting evidence:**
+  - 500,150 of 554,000 LLM input tokens replayed (replay ratio 0.9028) over 15 LLM calls.
+  - Input tokens never dropped across all 15 LLM calls, so the history was never compacted.
+  - Context grew from 2,400 tokens on the first LLM call to a peak of 53,850 at step 28 (22.4x the baseline).
+- **Suggested behavioral change:** When a subtask is finished (bug located, fix verified) or the context has grown past roughly 3x the starting prompt, summarize what was learned (files, findings, decisions) and continue from that summary, or hand the subtask to a fresh context, instead of carrying every earlier tool output forward.
+- **Expected benefit:** About 505,850 input tokens (91% of LLM input) could be saved if each call's context were capped at 3,300 tokens; about 459,008 of them are uncached.
+
+### 4. Plan before editing `src/server/worker.py` again
+
+- **Observed problem:** `src/server/worker.py` was edited 3 times in one run.
+- **Supporting evidence:**
+  - Edit-like tool calls on `src/server/worker.py` at steps 13, 19, 25.
+- **Suggested behavioral change:** After `src/server/worker.py` has been edited twice without the check passing, stop editing, re-read the current file and the latest error output, and write down the root cause and planned change before making another edit. Do not undo and redo earlier edits without new evidence.
+- **Expected benefit:** Fewer edit/test cycles on the same file, which means fewer turns and less replayed context. (Repeated edits can be normal iteration; review the edits to confirm oscillation.)
+
+### 5. Stop and rethink after repeated `run_tests` failures
+
+- **Observed problem:** `run_tests` failed 3 times in a row before the approach changed or it succeeded.
+- **Supporting evidence:**
+  - `run_tests` failed on 3 consecutive calls of that tool with identical arguments, at steps 11, 15, 23.
+  - Error message(s): 1 failed: TimeoutError in test_retry.
+- **Suggested behavioral change:** If `run_tests` fails twice in a row, do not run it again unchanged: read the error, check the assumption behind the call (path, arguments, root cause), and change the approach or ask for clarification.
+- **Expected benefit:** Avoids retry loops that spend turns and tokens without new information. A single retry after a transient error is still fine.
+
+### 6. Keep the prompt prefix stable so it can be cached
+
+- **Observed problem:** Only 9% of input tokens were served from the prompt cache, while most input was replayed context.
+- **Supporting evidence:**
+  - 51,300 of 554,000 input tokens cached (9.3%) across 15 LLM calls reporting cache.
+  - Replay ratio 0.9028: 500,150 replayed input tokens.
+- **Suggested behavioral change:** Keep the system prompt, tool definitions and instruction files unchanged and in the same order across turns (no timestamps, counters or reordered tools near the start), and append new information at the end.
+- **Expected benefit:** More of the replayed context can be billed at the cheaper cached-token rate and served faster.
+```
+
+### Secondary: model benchmarks
+
 ### `agentharness benchmark --model <provider:model> [--tasks all|id1,id2] [--demo] [--format table|json|markdown] [-o report.json]`
 
 The five tasks and how they are graded:
@@ -325,7 +463,7 @@ agentharness inspect trace.json --pricing my_prices.json
 
 ## Trace format
 
-See [docs/trace-format.md](docs/trace-format.md). It supports this one documented JSON format; converters from OpenCode, Hermes or Claude Code logs are future work.
+See [docs/trace-format.md](docs/trace-format.md). It supports this one documented JSON format; native Claude Code and Codex CLI importers that map their logs into this schema are next on the roadmap. Metric definitions for all commands: [docs/metrics.md](docs/metrics.md).
 
 ## Development
 
@@ -336,12 +474,20 @@ pytest
 
 GitHub Actions runs the tests on Python 3.10, 3.11 and 3.12.
 
-## Limitations (v0.2)
+## Roadmap
+
+1. **Next:** native Claude Code and Codex CLI log importers (mapped into the normalized trace schema).
+2. **Then:** opt-in live Python guardrails with a dry-run mode, designed not to cache side-effecting calls, truncate needed information, block legitimate retries or silently change agent behavior.
+3. **Later:** OpenTelemetry GenAI trace import.
+
+## Limitations (v0.3)
 
 - Only the documented JSON trace format is supported.
 - The benchmark suite has 5 small tasks and one sample per task; treat results as a quick check, not a definitive ranking.
 - The `code_explanation` grader checks for expected concepts by keyword, so a correct explanation worded differently can be marked wrong.
-- Cost estimates depend on the built-in price table.
+- Cost estimates depend on the built-in price table and do not apply cached-token discounts.
+- `advise` suggestions are heuristics backed by trace evidence; review them before changing agent instructions.
+- Secret detection is best-effort pattern matching and can miss secrets.
 
 ## License
 
