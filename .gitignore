@@ -28,3 +28,6 @@ htmlcov/
 
 # Local outputs
 *.report.json
+
+# Rust
+rust/target/

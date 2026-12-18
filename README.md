@@ -16,6 +16,10 @@ Requires Python 3.10+. No runtime dependencies. MIT licensed.
 
 ## Install
 
+### Python (default installation — v0.3.0 reference)
+
+Python remains the default installation while the Rust CLI (v0.4.0) runs in parallel during cross-platform parity verification.
+
 ```bash
 git clone https://github.com/sandeepvara/agentharness-inspector.git
 cd agentharness-inspector
@@ -23,6 +27,21 @@ pip install -e .
 ```
 
 For development (tests): `pip install -e ".[dev]"`.
+
+### Rust standalone CLI (v0.4.0 — parallel release)
+
+The Rust CLI implements `inspect`, `check`, and `advise` with full schema, JSON, and exit-code parity against Python v0.3.0, plus streaming JSONL support and zero runtime dependencies.
+
+- **Prebuilt binaries:** Download standalone executables for Linux x64, macOS (Apple Silicon & Intel), and Windows x64 from [GitHub Releases](https://github.com/sandeepvara/agentharness-inspector/releases).
+- **Build from source:**
+
+```bash
+cd rust
+cargo build --release
+./target/release/agentharness inspect ../examples/traces/sample_context_bloat.json
+```
+
+See [docs/benchmarks.md](docs/benchmarks.md) for measured Python-vs-Rust execution time, memory usage, and binary size benchmarks (1.08 MB standalone binary; ~1 ms on small traces; 4.3x–14.2x faster and ~35% lower peak RSS on 10,000-step traces).
 
 ## Quick start (offline, no API keys)
 
@@ -468,15 +487,26 @@ See [docs/trace-format.md](docs/trace-format.md). It supports this one documente
 ## Development
 
 ```bash
+# Python reference tests
 pip install -e ".[dev]"
 pytest
+
+# Rust formatting, Clippy, tests, and cross-language parity
+cd rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo build --release
+cd ..
+AGENTHARNESS_REQUIRE_RUST_PARITY=1 pytest tests/test_rust_parity.py
 ```
 
-GitHub Actions runs the tests on Python 3.10, 3.11 and 3.12.
+GitHub Actions runs the Python test matrix (3.10, 3.11, 3.12), Rust formatting/Clippy/tests + cross-language parity tests, and cross-platform release builds for Linux, macOS (Apple Silicon & Intel), and Windows.
 
 ## Roadmap
 
-1. **Next:** native Claude Code and Codex CLI log importers (mapped into the normalized trace schema).
+1. **Current (v0.4.0):** Idiomatic Rust CLI (`inspect`, `check`, `advise`) running in parallel with Python v0.3.0, verified by cross-language parity tests and cross-platform release binaries.
+2. **Next (v0.5.0):** native Claude Code and Codex CLI log importers (mapped into the normalized trace schema).
 2. **Then:** opt-in live Python guardrails with a dry-run mode, designed not to cache side-effecting calls, truncate needed information, block legitimate retries or silently change agent behavior.
 3. **Later:** OpenTelemetry GenAI trace import.
 
