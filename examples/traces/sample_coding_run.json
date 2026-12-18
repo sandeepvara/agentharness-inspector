@@ -1,0 +1,196 @@
+{
+  "schema_version": "1.0",
+  "run_id": "synthetic-coding-run-001",
+  "model": "grok-code-fast-1",
+  "provider": "grok",
+  "started_at": "2026-12-10T09:00:00Z",
+  "ended_at": "2026-12-10T09:00:25.085000Z",
+  "task": "Fix the failing test_total_with_discount test in billing/invoice.py",
+  "synthetic": true,
+  "notes": "SYNTHETIC sample trace created for AgentHarness Inspector demos. Not recorded from a real agent.",
+  "steps": [
+    {
+      "index": 0,
+      "type": "llm_call",
+      "input_tokens": 1850,
+      "output_tokens": 120,
+      "latency_ms": 2100,
+      "content": "I'll start by finding the failing test.",
+      "status": "ok"
+    },
+    {
+      "index": 1,
+      "type": "tool_call",
+      "tool_name": "list_dir",
+      "tool_args": {
+        "path": "."
+      },
+      "latency_ms": 35,
+      "status": "ok",
+      "result": "billing/ tests/ README.md"
+    },
+    {
+      "index": 2,
+      "type": "llm_call",
+      "input_tokens": 2210,
+      "output_tokens": 60,
+      "latency_ms": 1400,
+      "status": "ok"
+    },
+    {
+      "index": 3,
+      "type": "tool_call",
+      "tool_name": "grep",
+      "tool_args": {
+        "pattern": "test_total_with_discount",
+        "path": "tests"
+      },
+      "latency_ms": 80,
+      "status": "ok",
+      "result": "tests/test_invoice.py:42"
+    },
+    {
+      "index": 4,
+      "type": "llm_call",
+      "input_tokens": 2600,
+      "output_tokens": 55,
+      "latency_ms": 1350,
+      "status": "ok"
+    },
+    {
+      "index": 5,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "tests/test_invoice.py"
+      },
+      "latency_ms": 25,
+      "status": "ok",
+      "result": "...test file..."
+    },
+    {
+      "index": 6,
+      "type": "llm_call",
+      "input_tokens": 4100,
+      "output_tokens": 50,
+      "latency_ms": 1700,
+      "status": "ok"
+    },
+    {
+      "index": 7,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "billing/invoice.py"
+      },
+      "latency_ms": 30,
+      "status": "ok",
+      "result": "...invoice module..."
+    },
+    {
+      "index": 8,
+      "type": "llm_call",
+      "input_tokens": 5750,
+      "output_tokens": 45,
+      "latency_ms": 1900,
+      "status": "ok"
+    },
+    {
+      "index": 9,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "billing/invoice.py"
+      },
+      "latency_ms": 28,
+      "status": "ok",
+      "result": "...invoice module..."
+    },
+    {
+      "index": 10,
+      "type": "llm_call",
+      "input_tokens": 7100,
+      "output_tokens": 40,
+      "latency_ms": 2050,
+      "status": "ok"
+    },
+    {
+      "index": 11,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "billing/invoice.py"
+      },
+      "latency_ms": 27,
+      "status": "ok",
+      "result": "...invoice module..."
+    },
+    {
+      "index": 12,
+      "type": "llm_call",
+      "input_tokens": 8450,
+      "output_tokens": 210,
+      "latency_ms": 2600,
+      "status": "ok"
+    },
+    {
+      "index": 13,
+      "type": "tool_call",
+      "tool_name": "run_tests",
+      "tool_args": {
+        "command": "pytest tests/test_invoice.py"
+      },
+      "latency_ms": 3200,
+      "status": "error",
+      "error_message": "1 failed: AssertionError: 108.0 != 90.0"
+    },
+    {
+      "index": 14,
+      "type": "llm_call",
+      "input_tokens": 9300,
+      "output_tokens": 180,
+      "latency_ms": 2500,
+      "status": "ok"
+    },
+    {
+      "index": 15,
+      "type": "tool_call",
+      "tool_name": "edit_file",
+      "tool_args": {
+        "path": "billing/invoice.py",
+        "old": "total * (1 + discount)",
+        "new": "total * (1 - discount)"
+      },
+      "latency_ms": 60,
+      "status": "ok"
+    },
+    {
+      "index": 16,
+      "type": "llm_call",
+      "input_tokens": 9850,
+      "output_tokens": 45,
+      "latency_ms": 1500,
+      "status": "ok"
+    },
+    {
+      "index": 17,
+      "type": "tool_call",
+      "tool_name": "run_tests",
+      "tool_args": {
+        "command": "pytest tests/test_invoice.py"
+      },
+      "latency_ms": 2900,
+      "status": "ok",
+      "result": "3 passed"
+    },
+    {
+      "index": 18,
+      "type": "llm_call",
+      "input_tokens": 10300,
+      "output_tokens": 90,
+      "latency_ms": 1600,
+      "content": "Fixed: discount was added instead of subtracted.",
+      "status": "ok"
+    }
+  ]
+}

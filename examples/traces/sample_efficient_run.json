@@ -1,0 +1,134 @@
+{
+  "schema_version": "1.0",
+  "run_id": "synthetic-efficient-run-001",
+  "model": "claude-sonnet-4-5",
+  "provider": "anthropic",
+  "started_at": "2026-12-11T14:30:00Z",
+  "ended_at": "2026-12-11T14:30:14.598000Z",
+  "task": "Add input validation to the signup endpoint and run the tests",
+  "synthetic": true,
+  "notes": "SYNTHETIC sample trace created for AgentHarness Inspector demos. Not recorded from a real agent.",
+  "steps": [
+    {
+      "index": 0,
+      "type": "llm_call",
+      "input_tokens": 1400,
+      "output_tokens": 90,
+      "latency_ms": 1800,
+      "status": "ok"
+    },
+    {
+      "index": 1,
+      "type": "tool_call",
+      "tool_name": "grep",
+      "tool_args": {
+        "pattern": "def signup",
+        "path": "app"
+      },
+      "latency_ms": 45,
+      "status": "ok",
+      "result": "app/auth.py:18"
+    },
+    {
+      "index": 2,
+      "type": "llm_call",
+      "input_tokens": 1750,
+      "output_tokens": 50,
+      "latency_ms": 1200,
+      "status": "ok"
+    },
+    {
+      "index": 3,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "app/auth.py"
+      },
+      "latency_ms": 20,
+      "status": "ok"
+    },
+    {
+      "index": 4,
+      "type": "llm_call",
+      "input_tokens": 2900,
+      "output_tokens": 60,
+      "latency_ms": 1300,
+      "status": "ok"
+    },
+    {
+      "index": 5,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "app/validators.py"
+      },
+      "latency_ms": 22,
+      "status": "ok"
+    },
+    {
+      "index": 6,
+      "type": "llm_call",
+      "input_tokens": 3600,
+      "output_tokens": 240,
+      "latency_ms": 2400,
+      "status": "ok"
+    },
+    {
+      "index": 7,
+      "type": "tool_call",
+      "tool_name": "edit_file",
+      "tool_args": {
+        "path": "app/auth.py",
+        "old": "user = create_user(data)",
+        "new": "validate_signup(data)\n    user = create_user(data)"
+      },
+      "latency_ms": 40,
+      "status": "ok"
+    },
+    {
+      "index": 8,
+      "type": "llm_call",
+      "input_tokens": 3950,
+      "output_tokens": 70,
+      "latency_ms": 1250,
+      "status": "ok"
+    },
+    {
+      "index": 9,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "app/auth.py"
+      },
+      "latency_ms": 21,
+      "status": "ok"
+    },
+    {
+      "index": 10,
+      "type": "llm_call",
+      "input_tokens": 4200,
+      "output_tokens": 40,
+      "latency_ms": 1100,
+      "status": "ok"
+    },
+    {
+      "index": 11,
+      "type": "tool_call",
+      "tool_name": "run_tests",
+      "tool_args": {
+        "command": "pytest -q"
+      },
+      "latency_ms": 4100,
+      "status": "ok",
+      "result": "18 passed"
+    },
+    {
+      "index": 12,
+      "type": "llm_call",
+      "input_tokens": 4450,
+      "output_tokens": 80,
+      "latency_ms": 1300,
+      "status": "ok"
+    }
+  ]
+}

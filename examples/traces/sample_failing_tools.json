@@ -1,0 +1,213 @@
+{
+  "schema_version": "1.0",
+  "run_id": "synthetic-failing-tools-001",
+  "model": "gpt-4.1-mini",
+  "provider": "openai",
+  "started_at": "2026-12-12T02:15:00Z",
+  "ended_at": "2026-12-12T02:15:19.423000Z",
+  "task": "Find why the nightly export job fails and fix the config",
+  "synthetic": true,
+  "notes": "SYNTHETIC sample trace created for AgentHarness Inspector demos. Not recorded from a real agent.",
+  "steps": [
+    {
+      "index": 0,
+      "type": "llm_call",
+      "input_tokens": 1600,
+      "output_tokens": 70,
+      "latency_ms": 1500,
+      "status": "ok"
+    },
+    {
+      "index": 1,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "config/export.yaml"
+      },
+      "latency_ms": 18,
+      "status": "error",
+      "error_message": "FileNotFoundError: config/export.yaml"
+    },
+    {
+      "index": 2,
+      "type": "llm_call",
+      "input_tokens": 1900,
+      "output_tokens": 65,
+      "latency_ms": 1400,
+      "status": "ok"
+    },
+    {
+      "index": 3,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "config/export.yml"
+      },
+      "latency_ms": 20,
+      "status": "error",
+      "error_message": "FileNotFoundError: config/export.yml"
+    },
+    {
+      "index": 4,
+      "type": "llm_call",
+      "input_tokens": 2200,
+      "output_tokens": 60,
+      "latency_ms": 1350,
+      "status": "ok"
+    },
+    {
+      "index": 5,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "configs/export.yaml"
+      },
+      "latency_ms": 19,
+      "status": "ok",
+      "result": "...export config..."
+    },
+    {
+      "index": 6,
+      "type": "llm_call",
+      "input_tokens": 3100,
+      "output_tokens": 55,
+      "latency_ms": 1450,
+      "status": "ok"
+    },
+    {
+      "index": 7,
+      "type": "tool_call",
+      "tool_name": "list_dir",
+      "tool_args": {
+        "path": "logs"
+      },
+      "latency_ms": 30,
+      "status": "ok",
+      "result": "export-2026-12-10.log export-2026-12-11.log"
+    },
+    {
+      "index": 8,
+      "type": "llm_call",
+      "input_tokens": 3400,
+      "output_tokens": 50,
+      "latency_ms": 1300,
+      "status": "ok"
+    },
+    {
+      "index": 9,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "logs/export-2026-12-11.log"
+      },
+      "latency_ms": 35,
+      "status": "ok",
+      "result": "ERROR: permission denied writing /srv/exports"
+    },
+    {
+      "index": 10,
+      "type": "llm_call",
+      "input_tokens": 5200,
+      "output_tokens": 60,
+      "latency_ms": 1700,
+      "status": "ok"
+    },
+    {
+      "index": 11,
+      "type": "tool_call",
+      "tool_name": "shell",
+      "tool_args": {
+        "command": "ls -l /srv/exports"
+      },
+      "latency_ms": 120,
+      "status": "error",
+      "error_message": "ls: cannot access '/srv/exports': No such file or directory"
+    },
+    {
+      "index": 12,
+      "type": "llm_call",
+      "input_tokens": 5600,
+      "output_tokens": 55,
+      "latency_ms": 1500,
+      "status": "ok"
+    },
+    {
+      "index": 13,
+      "type": "tool_call",
+      "tool_name": "shell",
+      "tool_args": {
+        "command": "ls -l /srv/export"
+      },
+      "latency_ms": 110,
+      "status": "ok",
+      "result": "drwxr-xr-x export"
+    },
+    {
+      "index": 14,
+      "type": "llm_call",
+      "input_tokens": 5900,
+      "output_tokens": 150,
+      "latency_ms": 1900,
+      "status": "ok"
+    },
+    {
+      "index": 15,
+      "type": "tool_call",
+      "tool_name": "edit_file",
+      "tool_args": {
+        "path": "configs/export.yaml",
+        "old": "output_dir: /srv/exports",
+        "new": "output_dir: /srv/export"
+      },
+      "latency_ms": 38,
+      "status": "ok"
+    },
+    {
+      "index": 16,
+      "type": "llm_call",
+      "input_tokens": 6200,
+      "output_tokens": 45,
+      "latency_ms": 1250,
+      "status": "ok"
+    },
+    {
+      "index": 17,
+      "type": "tool_call",
+      "tool_name": "shell",
+      "tool_args": {
+        "command": "python -m jobs.export --dry-run"
+      },
+      "latency_ms": 2600,
+      "status": "ok",
+      "result": "dry run ok"
+    },
+    {
+      "index": 18,
+      "type": "llm_call",
+      "input_tokens": 6500,
+      "output_tokens": 45,
+      "latency_ms": 1250,
+      "status": "ok"
+    },
+    {
+      "index": 19,
+      "type": "tool_call",
+      "tool_name": "read_file",
+      "tool_args": {
+        "path": "logs/export-2026-12-11.log"
+      },
+      "latency_ms": 33,
+      "status": "ok",
+      "result": "ERROR: permission denied writing /srv/exports"
+    },
+    {
+      "index": 20,
+      "type": "llm_call",
+      "input_tokens": 8100,
+      "output_tokens": 110,
+      "latency_ms": 1800,
+      "content": "The output directory in configs/export.yaml had a typo.",
+      "status": "ok"
+    }
+  ]
+}
