@@ -685,14 +685,15 @@ GitHub Actions runs the Python test matrix (3.10, 3.11, 3.12), Rust formatting/C
 
 ## Roadmap
 
-1. **Current (v0.4.0):** Idiomatic Rust CLI (`inspect`, `check`, `advise`) running in parallel with Python v0.3.0, verified by cross-language parity tests and cross-platform release binaries.
-2. **Next (v0.5.0):** native Claude Code and Codex CLI log importers (mapped into the normalized trace schema).
-2. **Then:** opt-in live Python guardrails with a dry-run mode, designed not to cache side-effecting calls, truncate needed information, block legitimate retries or silently change agent behavior.
-3. **Later:** OpenTelemetry GenAI trace import.
+1. **Current (v0.5.0):** Rust CLI (`inspect`, `check`, `advise`) with native privacy-first Claude Code and OpenAI Codex session log importers (`import`), running in parallel with Python v0.3.0, which is preserved as the reference implementation.
+2. **Next (v0.6.0):** OpenCode and Hermes log importers.
+3. **Then (v0.7.0):** opt-in live guardrails with a dry-run mode, designed not to cache side-effecting calls, truncate needed information, block legitimate retries or silently change agent behavior.
+4. **Later (v0.8.0):** OpenTelemetry support.
+5. **v1.0:** stable Rust-first release.
 
 ## Limitations (v0.3)
 
-- Only the documented JSON trace format is supported.
+- Trace formats: the Rust CLI (v0.5.0) reads the documented JSON/JSONL trace format and natively imports Claude Code and OpenAI Codex session logs (privacy-first). The Python v0.3.0 reference CLI reads the documented JSON trace format.
 - The benchmark suite has 5 small tasks and one sample per task; treat results as a quick check, not a definitive ranking.
 - The `code_explanation` grader checks for expected concepts by keyword, so a correct explanation worded differently can be marked wrong.
 - Cost estimates depend on the built-in price table and do not apply cached-token discounts.
